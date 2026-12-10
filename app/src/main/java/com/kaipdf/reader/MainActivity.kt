@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.kaipdf.reader.ui.AppScreen
 import com.kaipdf.reader.ui.KaiPdfViewModel
+import com.kaipdf.reader.ui.components.UpdateAvailableDialog
 import com.kaipdf.reader.ui.screens.HomeScreen
 import com.kaipdf.reader.ui.screens.PageManagerScreen
 import com.kaipdf.reader.ui.screens.ReaderScreen
@@ -65,6 +66,11 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsState()
             val snackbarHostState = remember { SnackbarHostState() }
             var pendingPageImagePath by remember { mutableStateOf<String?>(null) }
+
+            // Automatic silent update check against GitHub Releases on app launch
+            LaunchedEffect(Unit) {
+                viewModel.checkForAppUpdate(manual = false)
+            }
 
             LaunchedEffect(state.snackbarMessage) {
                 val msg = state.snackbarMessage
@@ -132,6 +138,8 @@ class MainActivity : ComponentActivity() {
                                 HomeScreen(
                                     recents = state.recents,
                                     isDarkTheme = state.isDarkTheme,
+                                    isCheckingUpdate = state.isCheckingUpdate,
+                                    onCheckUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                     onToggleTheme = { viewModel.toggleDarkTheme() },
                                     onOpenPdfPicker = { openPdfLauncher.launch(arrayOf("application/pdf")) },
                                     onMergePdfPicker = { mergePdfLauncher.launch(arrayOf("application/pdf")) },
@@ -235,6 +243,28 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+
+                        // GitHub Releases Auto-Update Dialog
+                        state.availableUpdate?.let { updateInfo ->
+                            UpdateAvailableDialog(
+                                info = updateInfo,
+                                isDownloading = state.isDownloadingUpdate,
+                                downloadedBytes = state.updateDownloadedBytes,
+                                totalBytes = state.updateTotalBytes,
+                                downloadedApk = state.downloadedUpdateApk,
+                                needsInstallPermission = state.updateNeedsInstallPermission,
+                                errorMessage = state.updateErrorMessage,
+                                onDownloadAndInstall = { viewModel.downloadAndInstallUpdate() },
+                                onInstallReadyApk = { viewModel.installDownloadedUpdateApk() },
+                                onOpenPermissionSettings = { viewModel.openInstallPermissionSettings() },
+                                onOpenInBrowser = {
+                                    startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.releasePageUrl))
+                                    )
+                                },
+                                onDismiss = { viewModel.dismissUpdateDialog() }
+                            )
                         }
                     }
                 }

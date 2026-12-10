@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kaipdf.reader.BuildConfig
 import com.kaipdf.reader.data.EditorTool
 import com.kaipdf.reader.data.ManagedPageItem
 import com.kaipdf.reader.data.NormPoint
@@ -19,6 +20,8 @@ import com.kaipdf.reader.data.TextAnnotation
 import com.kaipdf.reader.pdf.PageSizeInfo
 import com.kaipdf.reader.pdf.PdfEditorEngine
 import com.kaipdf.reader.pdf.PdfRendererManager
+import com.kaipdf.reader.update.AppUpdater
+import com.kaipdf.reader.update.ReleaseUpdateInfo
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -75,6 +78,16 @@ data class KaiUiState(
     val searchResults: List<SearchMatch> = emptyList(),
     val isSearching: Boolean = false,
 
+    // Auto-Update (GitHub Releases)
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: ReleaseUpdateInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadedBytes: Long = 0L,
+    val updateTotalBytes: Long = 0L,
+    val downloadedUpdateApk: File? = null,
+    val updateNeedsInstallPermission: Boolean = false,
+    val updateErrorMessage: String? = null,
+
     // Feedback
     val isBusy: Boolean = false,
     val busyMessage: String = "",
@@ -110,6 +123,121 @@ class KaiPdfViewModel(application: Application) : AndroidViewModel(application) 
 
     fun consumeJumpEvent() {
         _uiState.update { it.copy(jumpToPageEvent = null) }
+    }
+
+    fun checkForAppUpdate(manual: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true, updateErrorMessage = null) }
+            try {
+                val update = AppUpdater.checkForUpdate()
+                if (update != null) {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = update,
+                            downloadedUpdateApk = null,
+                            updateNeedsInstallPermission = false,
+                            updateErrorMessage = null
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            snackbarMessage = if (manual) {
+                                "Kai PDF Reader sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
+                            } else {
+                                it.snackbarMessage
+                            }
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        snackbarMessage = if (manual) {
+                            "Gagal memeriksa pembaruan. Periksa koneksi internet Anda."
+                        } else {
+                            it.snackbarMessage
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadedBytes = 0L,
+                    updateTotalBytes = info.apkSizeBytes,
+                    updateErrorMessage = null,
+                    updateNeedsInstallPermission = false
+                )
+            }
+            try {
+                val app = getApplication<Application>()
+                val apkFile = AppUpdater.downloadApk(app, info) { dl, total ->
+                    _uiState.update {
+                        it.copy(
+                            updateDownloadedBytes = dl,
+                            updateTotalBytes = total
+                        )
+                    }
+                }
+                val canInstall = AppUpdater.canRequestPackageInstalls(app)
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadedUpdateApk = apkFile,
+                        updateNeedsInstallPermission = !canInstall
+                    )
+                }
+                if (canInstall) {
+                    AppUpdater.launchApkInstaller(app, apkFile)
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateErrorMessage = "Gagal mengunduh APK: ${e.localizedMessage ?: "Coba lewat Browser"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun installDownloadedUpdateApk() {
+        val apkFile = _uiState.value.downloadedUpdateApk ?: return
+        val app = getApplication<Application>()
+        if (!AppUpdater.canRequestPackageInstalls(app)) {
+            _uiState.update { it.copy(updateNeedsInstallPermission = true) }
+            AppUpdater.openUnknownSourcesSettings(app)
+            return
+        }
+        _uiState.update { it.copy(updateNeedsInstallPermission = false) }
+        AppUpdater.launchApkInstaller(app, apkFile)
+    }
+
+    fun openInstallPermissionSettings() {
+        AppUpdater.openUnknownSourcesSettings(getApplication())
+    }
+
+    fun dismissUpdateDialog() {
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                updateErrorMessage = null,
+                updateNeedsInstallPermission = false
+            )
+        }
     }
 
     fun openPdfFromUri(uri: Uri, tryPersistPermission: Boolean = true) {

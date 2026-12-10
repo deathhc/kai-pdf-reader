@@ -22,17 +22,18 @@ Aplikasi Android **PDF Reader & Editor** modern berbasis **Kotlin + Jetpack Comp
   - **Pisah / Ekstrak Halaman**: ekstrak halaman tertentu (mis. `1-3, 5`) menjadi PDF baru.
   - **PDF Baru (Kosong)**: buat dokumen catatan PDF kosong dari awal.
 
-## Rilis & Unduhan (GitHub Releases)
+## Auto-Update via GitHub Releases
 
-Endpoint rilis terbaru:
+Aplikasi sudah terhubung otomatis ke endpoint GitHub Releases (dengan *fallback* otomatis ke `update.json` bila API terkena rate-limit):
 `https://api.github.com/repos/deathhc/kai-pdf-reader/releases/latest`
 
 ### Cara Build & Rilis Versi Baru
-1. Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts`.
+1. Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts` serta perbarui `update.json`.
 2. Build APK rilis:
    ```powershell
    gradle assembleRelease
    ```
    *(Output APK berada di `app/build/outputs/apk/release/app-release.apk`)*
 3. Buka GitHub repo `deathhc/kai-pdf-reader` -> menu **Releases** -> **Draft a new release**.
-4. Isi Tag versi (contoh `v1.0.0`), tulis changelog, lalu upload file `Kai-PDF-Reader-v1.0.0.apk` di bagian **Attach binaries** dan klik **Publish release**.
+4. Isi Tag versi (contoh `v1.0.1`), tulis changelog, lalu upload file `Kai-PDF-Reader-v1.0.1.apk` di bagian **Attach binaries** dan klik **Publish release**.
+5. Pengguna yang membuka **Kai PDF Reader** akan otomatis mendapat notifikasi pembaruan dan bisa langsung **Unduh & Instal** dari dalam aplikasi.
